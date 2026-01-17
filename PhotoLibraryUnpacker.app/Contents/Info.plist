@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>PhotoLibraryUnpacker</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.daitolab.PhotoLibraryUnpacker</string>
+    <key>CFBundleName</key>
+    <string>PhotoLibrary Unpacker</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>We need access to your Desktop to migrate libraries.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>We need access to your Documents to save logs and migrate libraries.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>We need access to your Downloads to find libraries.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>We need access to your Photo Libraries to extract master files.</string>
+    <key>NSPicturesFolderUsageDescription</key>
+    <string>We need access to your Pictures folder to find libraries.</string>
+</dict>
+</plist>

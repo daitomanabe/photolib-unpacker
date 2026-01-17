@@ -1,0 +1,6 @@
+[21:14:17] Phase 2 Started (High Performance).
+[21:14:17] Input Source: /Users/rhizomacbookproretina30/Pictures/test_destination
+[21:14:17] Scanning contents of test_destination for libraries...
+[21:14:17] Top-level contents of source (/Users/rhizomacbookproretina30/Pictures/test_destination): [".DS_Store"]
+[21:14:17] Found 0 libraries.
+[21:14:17] Phase 2 Complete.

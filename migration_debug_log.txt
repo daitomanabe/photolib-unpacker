@@ -1,0 +1,34 @@
+[21:58:26] Phase 2 Started (High Performance).
+[21:58:26] === Configuration Verification ===
+[21:58:26] Input Source (Raw):        /Users/rhizomacbookproretina30/Pictures/destination_
+[21:58:26] Input Source (Resolved):   /Users/rhizomacbookproretina30/Pictures/destination_
+[21:58:26] Input Source (Standard):   /Users/rhizomacbookproretina30/Pictures/destination_
+[21:58:26] Destination Root:          /Users/rhizomacbookproretina30/Pictures/destination__extracted
+[21:58:26] ==================================
+[21:58:26] Security Scope Access: true
+[21:58:26] Scanning contents of directory: /Users/rhizomacbookproretina30/Pictures/destination_
+[21:58:26] Shell 'ls -la' output:
+total 16
+drwxr-xr-x   5 rhizomacbookproretina30  staff   160 Jan 16 21:58 .
+drwx------@ 21 rhizomacbookproretina30  staff   672 Jan 16 21:58 ..
+-rw-r--r--@  1 rhizomacbookproretina30  staff  6148 Jan 16 21:58 .DS_Store
+drwxr-xr-x@  9 rhizomacbookproretina30  staff   288 Jan 16 11:33 Photos Library 2.photoslibrary
+drwxr-xr-x@  9 rhizomacbookproretina30  staff   288 Jan 16 12:52 tete.photoslibrary
+
+[21:58:26] Source Directory Attributes: [__C.NSFileAttributeKey(_rawValue: NSFileSystemFileNumber): 116946271, __C.NSFileAttributeKey(_rawValue: NSFileGroupOwnerAccountID): 20, __C.NSFileAttributeKey(_rawValue: NSFileOwnerAccountName): "rhizomacbookproretina30", __C.NSFileAttributeKey(_rawValue: NSFileCreationDate): 2026-01-16 07:36:59 +0000, __C.NSFileAttributeKey(_rawValue: NSFileImmutable): 0, __C.NSFileAttributeKey(_rawValue: NSFileSystemNumber): 16777233, __C.NSFileAttributeKey(_rawValue: NSFileAppendOnly): 0, __C.NSFileAttributeKey(_rawValue: NSFileReferenceCount): 5, __C.NSFileAttributeKey(_rawValue: NSFileSize): 160, __C.NSFileAttributeKey(_rawValue: NSFileExtensionHidden): 0, __C.NSFileAttributeKey(_rawValue: NSFileGroupOwnerAccountName): "staff", __C.NSFileAttributeKey(_rawValue: NSFilePosixPermissions): 493, __C.NSFileAttributeKey(_rawValue: NSFileOwnerAccountID): 501, __C.NSFileAttributeKey(_rawValue: NSFileType): NSFileTypeDirectory, __C.NSFileAttributeKey(_rawValue: NSFileModificationDate): 2026-01-16 12:58:25 +0000]
+[21:58:26] Resource Values: isDirectory=true, isReadable=true, isExecutable=true
+[21:58:26] Raw contents (contentsOfDirectory): ["Photos Library 2.photoslibrary", ".DS_Store", "tete.photoslibrary"]
+[21:58:26]   Found Candidate: Photos Library 2.photoslibrary
+[21:58:26]   Found Candidate: tete.photoslibrary
+[21:58:26] Found 2 libraries.
+[21:58:26] Processing Library 1/2: Photos Library 2.photoslibrary
+[21:58:26]   Contents of Photos Library 2.photoslibrary: database, resources, originals, internal, private, external, scopes
+[21:58:26]     Match found via listing: originals
+[21:58:26]   Scanning files in originals...
+[21:58:26]   Finished scanning originals. Total files processed: 4
+[21:58:26] Processing Library 2/2: tete.photoslibrary
+[21:58:26]   Contents of tete.photoslibrary: database, resources, originals, internal, private, external, scopes
+[21:58:26]     Match found via listing: originals
+[21:58:26]   Scanning files in originals...
+[21:58:26]   Finished scanning originals. Total files processed: 3
+[21:58:26] Phase 2 Complete.
