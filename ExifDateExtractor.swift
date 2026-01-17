@@ -1,8 +1,10 @@
 import AVFoundation
+import ImageIO
 
 enum ArchiveDateSource: String {
     case exif = "EXIF"
     case videoMeta = "VIDEO_META"
+    case fileAttr = "FILE_ATTR"
     case mtime = "MTIME"
 }
 
@@ -50,10 +52,9 @@ final class ExifDateExtractor {
     func videoDateYMD(_ url: URL) async -> String? {
         let asset = AVAsset(url: url)
 
-        // Try common metadata
+        // 1. Try common metadata
         if let common = try? await asset.load(.commonMetadata) {
             for item in common {
-                // AVMetadataKey.commonKeyCreationDate is usually "creationDate"
                 if let k = item.commonKey, k == .commonKeyCreationDate,
                     let v = try? await item.load(.value) as? String
                 {
@@ -62,10 +63,38 @@ final class ExifDateExtractor {
             }
         }
 
-        // Also simpler check on creationDate if available (though often it is nil or same as common)
-        // Some formats put it in quickTime metadata
-        // For robustness, if we failed above, fallback to mtime (handled by caller)
+        // 2. Try QuickTime metadata
+        if let metadata = try? await asset.load(.metadata) {
+            for item in metadata {
+                if let key = item.key as? String, key == "com.apple.quicktime.creationdate",
+                   let v = try? await item.load(.value) as? String {
+                    if let ymd = parseExifLikeYMD(v) { return ymd }
+                }
+            }
+        }
+
         return nil
+    }
+
+    /// Tries to get the earliest possible date from file attributes (Creation or Modification)
+    func fileAttributeDateYMD(_ url: URL) -> String? {
+        let fm = FileManager.default
+        guard let attrs = try? fm.attributesOfItem(atPath: url.path) else { return nil }
+        
+        let creationDate = attrs[.creationDate] as? Date
+        let modificationDate = attrs[.modificationDate] as? Date
+        
+        let date: Date
+        if let c = creationDate, let m = modificationDate {
+            date = min(c, m)
+        } else {
+            date = creationDate ?? modificationDate ?? Date(timeIntervalSince1970: 0)
+        }
+        
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter.string(from: date)
     }
 
     /// "YYYY:MM:DD HH:MM:SS" -> "YYYY-MM-DD" を高速に返す

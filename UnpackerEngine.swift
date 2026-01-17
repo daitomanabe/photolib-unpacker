@@ -8,9 +8,17 @@ class UnpackerEngine: ObservableObject {
     @Published var logs: [String] = []
     @Published var progressMessage: String = "Ready"
 
+    // permission handling
+    @Published var permissionNeededURL: URL?
+    private var pendingContinuations: [URL: [CheckedContinuation<Bool, Never>]] = [:]
+
     private var task: Task<Void, Never>?
     private let extractor = ExifDateExtractor()
     private let fileManager = FileManager.default
+
+    // MARK: - Extension Constants
+    static let imageExtensions = ["jpg", "jpeg", "png", "heic", "tiff", "dng", "gif", "bmp", "arw", "cr2", "nef", "orf", "raf"]
+    static let videoExtensions = ["mp4", "mov", "avi", "mts", "m2ts", "wmv", "flv", "mkv", "3gp", "m4v"]
 
     // MARK: - Logging
     private var logFileURL: URL?
@@ -55,6 +63,81 @@ class UnpackerEngine: ObservableObject {
         isRunning = false
         log("Process cancelled by user.")
         progressMessage = "Cancelled"
+        
+        // Resume all pending permission waits so they can exit
+        for (_, continuations) in pendingContinuations {
+            for c in continuations {
+                c.resume(returning: false)
+            }
+        }
+        pendingContinuations.removeAll()
+        permissionNeededURL = nil
+    }
+
+    // MARK: - Permission Granting (Called from UI)
+    func grantPermission() {
+        guard let url = permissionNeededURL else { return }
+        let continuations = pendingContinuations[url] ?? []
+        pendingContinuations.removeValue(forKey: url)
+        permissionNeededURL = nil
+        
+        for c in continuations {
+            c.resume(returning: true)
+        }
+        
+        // Check if there are other URLs waiting
+        if let nextURL = pendingContinuations.keys.first {
+            permissionNeededURL = nextURL
+        }
+    }
+
+    func skipPermission() {
+        guard let url = permissionNeededURL else { return }
+        let continuations = pendingContinuations[url] ?? []
+        pendingContinuations.removeValue(forKey: url)
+        permissionNeededURL = nil
+        
+        for c in continuations {
+            c.resume(returning: false)
+        }
+        
+        // Check if there are other URLs waiting
+        if let nextURL = pendingContinuations.keys.first {
+            permissionNeededURL = nextURL
+        }
+    }
+
+    private func askForPermission(url: URL) async -> Bool {
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.main.async {
+                if var queue = self.pendingContinuations[url] {
+                    queue.append(continuation)
+                    self.pendingContinuations[url] = queue
+                    return
+                }
+                
+                self.pendingContinuations[url] = [continuation]
+                
+                if self.permissionNeededURL == nil {
+                    self.permissionNeededURL = url
+                }
+            }
+        }
+    }
+
+    func checkAccess(url: URL) async -> Bool {
+        let isScoped = url.startAccessingSecurityScopedResource()
+        defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+        
+        // Simple write test
+        let testFile = url.appendingPathComponent(".permission_test_\(UUID().uuidString)")
+        do {
+            try "test".write(to: testFile, atomically: true, encoding: .utf8)
+            try fileManager.removeItem(at: testFile)
+            return true
+        } catch {
+            return await askForPermission(url: url)
+        }
     }
 
     // MARK: - Public API
@@ -136,6 +219,27 @@ class UnpackerEngine: ObservableObject {
         }
     }
 
+    func runPhase3(sources: [URL], destinationRoot: URL, extensions: Set<String>? = nil) {
+        guard !isRunning else { return }
+        isRunning = true
+        setupLogFile()
+        progressMessage = "Starting Phase 3 (Loose Media rescue)..."
+        Task { @MainActor in logs = [] }
+
+        task = Task {
+            do {
+                try await performPhase3(sources: sources, destinationRoot: destinationRoot, extensions: extensions)
+                log("Phase 3 Complete.")
+                progressMessage = "Phase 3 Complete."
+            } catch is CancellationError {
+                log("Operation cancelled.")
+            } catch {
+                log("Error: \(error.localizedDescription)")
+            }
+            isRunning = false
+        }
+    }
+
     // MARK: - Core Logic
 
     private func performPhase1(sources: [URL], destination: URL) async throws {
@@ -143,13 +247,19 @@ class UnpackerEngine: ObservableObject {
         log("Sources: \(sources.map { $0.lastPathComponent }.joined(separator: ", "))")
         log("Destination: \(destination.path)")
 
+        let isDestScoped = destination.startAccessingSecurityScopedResource()
+        defer { if isDestScoped { destination.stopAccessingSecurityScopedResource() } }
+
         var foundLibraries: [URL] = []
         let libraryExts = ["photoslibrary", "photolibrary"]
 
         for src in sources {
             if Task.isCancelled { break }
+            let isSrcScoped = src.startAccessingSecurityScopedResource()
+            
             if libraryExts.contains(src.pathExtension.lowercased()) {
                 foundLibraries.append(src)
+                if isSrcScoped { src.stopAccessingSecurityScopedResource() }
                 continue
             }
 
@@ -164,6 +274,7 @@ class UnpackerEngine: ObservableObject {
                     enumerator?.skipDescendants()
                 }
             }
+            if isSrcScoped { src.stopAccessingSecurityScopedResource() }
         }
 
         if Task.isCancelled { throw CancellationError() }
@@ -203,8 +314,11 @@ class UnpackerEngine: ObservableObject {
         var libraries: [URL] = []
         let libraryExts = ["photoslibrary", "photolibrary"]
 
-        let isScoped = sourceDir.startAccessingSecurityScopedResource()
-        defer { if isScoped { sourceDir.stopAccessingSecurityScopedResource() } }
+        let isSrcScoped = sourceDir.startAccessingSecurityScopedResource()
+        defer { if isSrcScoped { sourceDir.stopAccessingSecurityScopedResource() } }
+
+        let isDestScoped = destinationRoot.startAccessingSecurityScopedResource()
+        defer { if isDestScoped { destinationRoot.stopAccessingSecurityScopedResource() } }
 
         if libraryExts.contains(sourceDir.pathExtension.lowercased()) {
             libraries.append(sourceDir)
@@ -273,7 +387,27 @@ class UnpackerEngine: ObservableObject {
                         let fileURL = root.appendingPathComponent(candidate.relativePath)
                         group.addTask {
                             let ymd = await self.extractDate(url: fileURL, fallbackMtime: candidate.mtime)
-                            try self.moveFile(fileURL, to: destinationRoot, ymd: ymd)
+                            var retryCount = 0
+                            var success = false
+                            
+                            while !success && retryCount < 2 {
+                                do {
+                                    try self.moveFile(fileURL, to: destinationRoot, ymd: ymd)
+                                    success = true
+                                } catch {
+                                    let nsError = error as NSError
+                                    if nsError.domain == NSCocoaErrorDomain && (nsError.code == 513 || nsError.code == 257) {
+                                        // Permission denied
+                                        await self.log("Permission denied for \"\(fileURL.lastPathComponent)\". Waiting for user...")
+                                        if await self.askForPermission(url: destinationRoot) {
+                                            retryCount += 1
+                                            continue
+                                        }
+                                    }
+                                    await self.log("Error: Skipping \"\(fileURL.lastPathComponent)\": \(error.localizedDescription)")
+                                    break
+                                }
+                            }
                         }
 
                         if activefiles >= maxConcurrency {
@@ -287,16 +421,108 @@ class UnpackerEngine: ObservableObject {
         }
     }
 
+    private func performPhase3(sources: [URL], destinationRoot: URL, extensions: Set<String>? = nil) async throws {
+        log("Phase 3: Loose Media Rescue Started.")
+        log("Sources: \(sources.map { $0.path }.joined(separator: ", "))")
+        log("Destination: \(destinationRoot.path)")
+
+        let mediaExtensions: Set<String>
+        if let provided = extensions, !provided.isEmpty {
+            mediaExtensions = Set(provided.map { $0.lowercased() })
+        } else {
+            // Default list if none provided
+            mediaExtensions = Set((UnpackerEngine.imageExtensions + UnpackerEngine.videoExtensions).map { $0.lowercased() })
+        }
+        
+        log("Enabled Extensions: \(mediaExtensions.sorted().joined(separator: ", "))")
+
+        let isDestScoped = destinationRoot.startAccessingSecurityScopedResource()
+        defer { if isDestScoped { destinationRoot.stopAccessingSecurityScopedResource() } }
+
+        var totalFileCount = 0
+        
+        for sourceDir in sources {
+            if Task.isCancelled { break }
+            log("Scanning source: \(sourceDir.path)")
+            
+            let isSrcScoped = sourceDir.startAccessingSecurityScopedResource()
+            
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                let maxConcurrency = 16
+                var activefiles = 0
+                var fileCount = 0
+
+                for await candidate in FastScanner.scan(rootPath: sourceDir.path) {
+                    if Task.isCancelled { break }
+                    if candidate.isDir { continue }
+                    
+                    let ext = (candidate.name as NSString).pathExtension.lowercased()
+                    guard mediaExtensions.contains(ext) else { continue }
+                    
+                    if candidate.relativePath.contains(".photoslibrary/") || candidate.relativePath.contains(".photolibrary/") {
+                        continue
+                    }
+
+                    activefiles += 1
+                    fileCount += 1
+                    totalFileCount += 1
+                    if totalFileCount % 100 == 0 {
+                        progressMessage = "Phase 3: Found \(totalFileCount) media files..."
+                    }
+
+                    let fileURL = sourceDir.appendingPathComponent(candidate.relativePath)
+                    group.addTask {
+                        let ymd = await self.extractDate(url: fileURL, fallbackMtime: candidate.mtime)
+                        var retryCount = 0
+                        var success = false
+                        
+                        while !success && retryCount < 2 {
+                            do {
+                                try self.moveFile(fileURL, to: destinationRoot, ymd: ymd)
+                                success = true
+                            } catch {
+                                let nsError = error as NSError
+                                if nsError.domain == NSCocoaErrorDomain && (nsError.code == 513 || nsError.code == 257) {
+                                    // Permission denied
+                                    await self.log("Permission denied for \"\(fileURL.lastPathComponent)\". Waiting for user...")
+                                    if await self.askForPermission(url: destinationRoot) {
+                                        retryCount += 1
+                                        continue
+                                    }
+                                }
+                                await self.log("Error: Skipping \"\(fileURL.lastPathComponent)\": \(error.localizedDescription)")
+                                break
+                            }
+                        }
+                    }
+
+                    if activefiles >= maxConcurrency {
+                        try await group.next()
+                        activefiles -= 1
+                    }
+                }
+                while try await group.next() != nil {}
+                log("  Source complete: \(sourceDir.lastPathComponent). Found \(fileCount) files.")
+            }
+            
+            if isSrcScoped { sourceDir.stopAccessingSecurityScopedResource() }
+        }
+        
+        log("Phase 3: Finished scanning all sources. Total media files processed: \(totalFileCount)")
+    }
+
     nonisolated private func extractDate(url: URL, fallbackMtime: Int64? = nil) async -> String {
         let localExtractor = ExifDateExtractor()
+        // 1. Image EXIF
         if let d = localExtractor.exifDateYMD(url) { return d }
+        // 2. Video Metadata
         if let d = await localExtractor.videoDateYMD(url) { return d }
+        // 3. File Creation/Birth Date (Best fallback for loose files)
+        if let d = localExtractor.fileAttributeDateYMD(url) { return d }
+        
+        // 4. MTime from FastScanner (Epoch)
         if let mtime = fallbackMtime {
-            let dt = Date(timeIntervalSince1970: TimeInterval(mtime))
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd"
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
-            return formatter.string(from: dt)
+            return ExifDateExtractor.ymdFromEpochUTC(mtime)
         }
         return "1970-01-01"
     }
@@ -304,11 +530,19 @@ class UnpackerEngine: ObservableObject {
     nonisolated private func moveFile(_ src: URL, to root: URL, ymd: String) throws {
         let fm = FileManager.default
         let components = ymd.split(separator: "-")
-        let (yyyy, mm, dd) = (components[0], components[1], components[2])
-        let dayDir = root.appendingPathComponent("\(yyyy)/\(mm)/\(dd)")
+        let (yyyy, mm, dds) = (components[0], components[1], components[2])
+        let dayDir = root.appendingPathComponent("\(yyyy)/\(mm)/\(dds)")
+
+        // Re-access scope if possible (though we prefer it process-wide)
+        let isScoped = root.startAccessingSecurityScopedResource()
+        defer { if isScoped { root.stopAccessingSecurityScopedResource() } }
 
         if !fm.fileExists(atPath: dayDir.path) {
-            try? fm.createDirectory(at: dayDir, withIntermediateDirectories: true)
+            do {
+                try fm.createDirectory(at: dayDir, withIntermediateDirectories: true)
+            } catch {
+                throw error
+            }
         }
 
         let fileName = src.lastPathComponent

@@ -1,242 +1,103 @@
 import Foundation
-import ImageIO
 
-// NOTE: Compile with:
-// swiftc -o migration_tool LibraryMigrationCLI.swift ExifDateExtractor.swift VolumeResolver.swift
-
-@main
 struct LibraryMigrationCLI {
     static func main() async {
-        print("==========================================")
-        print("   Photo Library Migration Tool v1.0")
-        print("==========================================")
-        print("Select Phase:")
-        print("1. Phase 1: Library Discovery & Consolidation (Move .photoslibrary/.photolibrary)")
-        print("2. Phase 2: Master File Extraction (Extract Originals to YYYY/MM/DD)")
-        print("q. Quit")
+        let engine = UnpackerEngine()
         
-        print("\nInput selection: ", terminator: "")
-        guard let input = readLine(), !input.isEmpty else { return }
+        print("--- PhotoLibrary Migration/Rescue CLI ---")
+        print("1. Phase 1: Consolidate Libraries")
+        print("2. Phase 2: Extract Originals/Masters from Libraries")
+        print("3. Phase 3: Loose Media Rescue (Deep Scan)")
+        print("Q. Quit")
+        print("Select an option: ", terminator: "")
+        
+        guard let input = readLine()?.lowercased() else { return }
         
         switch input {
         case "1":
-            await runPhase1()
+            await runPhase1(engine: engine)
         case "2":
-            await runPhase2()
+            await runPhase2(engine: engine)
+        case "3":
+            await runPhase3(engine: engine)
         case "q":
-            print("Bye.")
             return
         default:
-            print("Invalid input.")
+            print("Invalid option.")
         }
     }
     
-    // MARK: - Phase 1
-    
-    static func runPhase1() async {
-        print("\n--- Phase 1: Library Discovery ---")
-        print("Enter Source Directories (comma separated, or drag & drop):")
-        guard let srcLine = readLine() else { return }
-        let sources = parsePaths(srcLine)
+    static func runPhase1(engine: UnpackerEngine) async {
+        print("Enter source paths (comma separated): ", terminator: "")
+        guard let srcInput = readLine() else { return }
+        let sources = parsePaths(srcInput)
         
-        print("Enter Destination Directory:")
-        guard let destLine = readLine(), let dest = parsePaths(destLine).first else {
-            print("Invalid destination.")
-            return
-        }
+        print("Enter destination path: ", terminator: "")
+        guard let destInput = readLine() else { return }
+        let destination = URL(fileURLWithPath: destInput)
         
-        print("\nScanning sources: \(sources.map { $0.path })")
-        print("Destination: \(dest.path)")
-        
-        var foundLibraries: [URL] = []
-        let fm = FileManager.default
-        let libraryExts = ["photoslibrary", "photolibrary"]
-        
-        for src in sources {
-            let enumerator = fm.enumerator(at: src, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants])
-            while let url = enumerator?.nextObject() as? URL {
-                if libraryExts.contains(url.pathExtension.lowercased()) {
-                    foundLibraries.append(url)
-                    enumerator?.skipDescendants() // Treat bundle as file
-                }
-            }
-        }
-        
-        print("Found \(foundLibraries.count) libraries.")
-        
-        if foundLibraries.isEmpty { return }
-        
-        print("Proceed to move? (y/n): ", terminator: "")
-        guard readLine() == "y" else { return }
-        
-        for lib in foundLibraries {
-            let name = lib.lastPathComponent
-            var destURL = dest.appendingPathComponent(name)
-            
-            // Collision handling
-            var counter = 1
-            let baseName = (name as NSString).deletingPathExtension
-            let ext = (name as NSString).pathExtension
-            
-            while fm.fileExists(atPath: destURL.path) {
-                let newName = "\(baseName)_v\(counter).\(ext)"
-                destURL = dest.appendingPathComponent(newName)
-                counter += 1
-            }
-            
-            do {
-                print("Moving: \(lib.lastPathComponent) -> \(destURL.lastPathComponent)")
-                try fm.moveItem(at: lib, to: destURL)
-            } catch {
-                print("Error moving \(lib.path): \(error.localizedDescription)")
-            }
-        }
-        print("Phase 1 Complete.")
+        engine.runPhase1(sources: sources, destination: destination)
+        await waitAndPrintLogs(engine: engine)
     }
     
-    // MARK: - Phase 2
-    
-    static func runPhase2() async {
-        print("\n--- Phase 2: Master Extraction & Organization ---")
-        print("Enter Directory containing Libraries (or drag folder):")
-        guard let srcLine = readLine(), let srcRoot = parsePaths(srcLine).first else { return }
+    static func runPhase2(engine: UnpackerEngine) async {
+        print("Enter source directory/library: ", terminator: "")
+        guard let srcInput = readLine() else { return }
+        let sourceDir = URL(fileURLWithPath: srcInput)
         
-        print("Enter Destination Root for Originals (e.g. /daito-lab/OrganizedPhotos):")
-        guard let destLine = readLine(), let destRoot = parsePaths(destLine).first else { return }
+        print("Enter destination ROOT: ", terminator: "")
+        guard let destInput = readLine() else { return }
+        let destination = URL(fileURLWithPath: destInput)
         
-        print("\nSearching for libraries in \(srcRoot.path)...")
-        
-        let fm = FileManager.default
-        var libraries: [URL] = []
-        let libraryExts = ["photoslibrary", "photolibrary"]
-        
-        // Find libraries at top level (or deep scan? User said "iPhoto, photolibrary inside specified folder" so likely deep scan or direct)
-        // Let's do a deep scan for libraries within the input folder
-        let enumerator = fm.enumerator(at: srcRoot, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants])
-        while let url = enumerator?.nextObject() as? URL {
-            if libraryExts.contains(url.pathExtension.lowercased()) {
-                libraries.append(url)
-                enumerator?.skipDescendants()
-            }
-        }
-        
-        print("Found \(libraries.count) libraries.")
-        
-        let extractor = ExifDateExtractor()
-        
-        for lib in libraries {
-            print("\nProcessing Library: \(lib.lastPathComponent)")
-            
-            // Identify Masters/Originals
-            // Photos App: "Originals"
-            // iPhoto: "Masters" or "Originals"
-            // We search inside.
-            let possibleDirs = ["Originals", "Masters"]
-            var candidates: [URL] = []
-            
-            for d in possibleDirs {
-                let u = lib.appendingPathComponent(d)
-                if fm.fileExists(atPath: u.path) {
-                    candidates.append(u)
-                }
-            }
-            // Fallback: Check for "Masters.legacy" etc?
-            // Or just crawl the whole bundle if specific folders not found?
-            // Safer to stick to known structure for now.
-            
-            if candidates.isEmpty {
-                print("Skipping \(lib.lastPathComponent): No 'Masters' or 'Originals' folder found.")
-                continue
-            }
-            
-            for originalsDir in candidates {
-                print("  Scanning \(originalsDir.path)...")
-                
-                // Deep scan for files
-                let fileEnum = fm.enumerator(at: originalsDir, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
-                while let fileURL = fileEnum?.nextObject() as? URL {
-                    // Check if file
-                    guard let res = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
-                          res.isRegularFile == true else { continue }
-                    
-                    // Simple exclusion of obviously system files (DS_Store etc - handled by skipsHiddenFiles usually)
-                    if fileURL.lastPathComponent == ".DS_Store" { continue }
-                    
-                    // Extract Date
-                    let ymd: String
-                    if let d = extractor.exifDateYMD(fileURL) {
-                        ymd = d
-                    } else if let d = await extractor.videoDateYMD(fileURL) {
-                        ymd = d
-                    } else {
-                        // MTime fallback
-                        let attrs = try? fm.attributesOfItem(atPath: fileURL.path)
-                        if let mtime = attrs?[.creationDate] as? Date {
-                            let formatter = DateFormatter()
-                            formatter.dateFormat = "yyyy-MM-dd"
-                            formatter.timeZone = TimeZone(secondsFromGMT: 0)
-                            ymd = formatter.string(from: mtime)
-                        } else {
-                            ymd = "1970-01-01"
-                        }
-                    }
-                    
-                    // Build dest path: DestRoot/YYYY/MM/DD/Filename
-                    let components = ymd.split(separator: "-")
-                    let (yyyy, mm, dd) = (components[0], components[1], components[2])
-                    let dayDir = destRoot.appendingPathComponent("\(yyyy)/\(mm)/\(dd)")
-                    
-                    if !fm.fileExists(atPath: dayDir.path) {
-                        try? fm.createDirectory(at: dayDir, withIntermediateDirectories: true)
-                    }
-                    
-                    // Collision handling
-                    let fileName = fileURL.lastPathComponent
-                    let baseName = (fileName as NSString).deletingPathExtension
-                    let ext = (fileName as NSString).pathExtension
-                    
-                    var targetURL = dayDir.appendingPathComponent(fileName)
-                    var counter = 1
-                    
-                    while fm.fileExists(atPath: targetURL.path) {
-                        let newName: String
-                        if ext.isEmpty {
-                            newName = "\(baseName)_v\(counter)"
-                        } else {
-                            newName = "\(baseName)_v\(counter).\(ext)"
-                        }
-                        targetURL = dayDir.appendingPathComponent(newName)
-                        counter += 1
-                    }
-                    
-                    // Move
-                    do {
-                        try fm.moveItem(at: fileURL, to: targetURL)
-                        // print("    Moved: \(fileName) -> \(ymd)/\(targetURL.lastPathComponent)")
-                    } catch {
-                        print("    Error moving \(fileName): \(error.localizedDescription)")
-                    }
-                }
-            }
-        }
-        
-        print("Phase 2 Complete.")
+        engine.runPhase2(sourceDir: sourceDir, destinationRoot: destination)
+        await waitAndPrintLogs(engine: engine)
     }
-    
-    // MARK: - Helpers
+
+    static func runPhase3(engine: UnpackerEngine) async {
+        print("Enter source directories (comma separated): ", terminator: "")
+        guard let srcInput = readLine() else { return }
+        let sources = parsePaths(srcInput)
+        
+        print("Enter destination ROOT: ", terminator: "")
+        guard let destInput = readLine() else { return }
+        let destination = URL(fileURLWithPath: destInput)
+        
+        print("Running Phase 3 with all supported image and video formats...")
+        engine.runPhase3(sources: sources, destinationRoot: destination)
+        await waitAndPrintLogs(engine: engine)
+    }
     
     static func parsePaths(_ input: String) -> [URL] {
-        // Strip quotes and split by comma if multiple
-        // Also handle the case where user drags multiple files and terminal puts spaces with escapes.
-        // Simple approach: split by comma, assume no commas in filenames for now.
-        // Better: handle the escaped space style from terminal.
-        
-        // Basic clean up
-        let refined = input.replacingOccurrences(of: "\\ ", with: " ")
-                           .replacingOccurrences(of: "\"", with: "")
-                           .trimmingCharacters(in: .whitespacesAndNewlines)
-        
-        let paths = refined.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
-        return paths.map { URL(fileURLWithPath: $0) }
+        return input.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.map { URL(fileURLWithPath: $0) }
     }
+    
+    static func waitAndPrintLogs(engine: UnpackerEngine) async {
+        var lastLogCount = 0
+        while true {
+            if !engine.isRunning && engine.progressMessage.contains("Complete") {
+                break
+            }
+            if !engine.isRunning && engine.progressMessage == "Cancelled" {
+                break
+            }
+            
+            let currentLogs = engine.logs
+            if currentLogs.count > lastLogCount {
+                for i in lastLogCount..<currentLogs.count {
+                    print(currentLogs[i])
+                }
+                lastLogCount = currentLogs.count
+            }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+    }
+}
+
+// Check for CLI mode
+if CommandLine.arguments.contains("--cli") {
+    Task {
+        await LibraryMigrationCLI.main()
+        exit(0)
+    }
+    RunLoop.main.run()
 }
