@@ -21,7 +21,7 @@ struct ContentView: View {
     @State private var sources: [URL] = []
     @State private var destination: URL?
     @State private var autoRunPhase2 = false
-    
+
     // Extensions selection
     @State private var selectedImages: Set<String> = Set(UnpackerEngine.imageExtensions)
     @State private var selectedVideos: Set<String> = Set(UnpackerEngine.videoExtensions)
@@ -71,7 +71,10 @@ struct ContentView: View {
 
                         VStack {
                             Button("Add...") {
-                                openFilePanel(multiple: true, message: "推奨: 外付けドライブの場合は、そのボリューム（ドライブ）自体を選択するとアクセス許可が一度で済みます。") { urls in
+                                openFilePanel(
+                                    multiple: true,
+                                    message: "推奨: 外付けドライブの場合は、そのボリューム（ドライブ）自体を選択するとアクセス許可が一度で済みます。"
+                                ) { urls in
                                     Task {
                                         for url in urls {
                                             let _ = await engine.checkAccess(url: url)
@@ -117,7 +120,10 @@ struct ContentView: View {
                         }
 
                         Button("Select...") {
-                            openFilePanel(multiple: false, directoriesOnly: true, message: "出力先を選択してください。外付けドライブの場合はドライブ全体を選択しておくとスムーズです。") { urls in
+                            openFilePanel(
+                                multiple: false, directoriesOnly: true,
+                                message: "出力先を選択してください。外付けドライブの場合はドライブ全体を選択しておくとスムーズです。"
+                            ) { urls in
                                 if let first = urls.first {
                                     Task {
                                         let ok = await engine.checkAccess(url: first)
@@ -131,36 +137,58 @@ struct ContentView: View {
                 .padding(.horizontal)
 
                 Divider()
-                
+
                 // Extensions selection (Phase 3 only)
                 VStack(alignment: .leading, spacing: 10) {
                     Text("3. Phase 3 Options: Extensions to Rescue")
                         .font(.headline)
-                    
+
                     HStack(alignment: .top, spacing: 30) {
                         VStack(alignment: .leading) {
                             Text("Images").font(.subheadline).bold()
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 70))], alignment: .leading) {
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: 70))], alignment: .leading
+                            ) {
                                 ForEach(UnpackerEngine.imageExtensions, id: \.self) { ext in
-                                    Toggle(ext.uppercased(), isOn: Binding(
-                                        get: { selectedImages.contains(ext) },
-                                        set: { if $0 { selectedImages.insert(ext) } else { selectedImages.remove(ext) } }
-                                    ))
+                                    Toggle(
+                                        ext.uppercased(),
+                                        isOn: Binding(
+                                            get: { selectedImages.contains(ext) },
+                                            set: {
+                                                if $0 {
+                                                    selectedImages.insert(ext)
+                                                } else {
+                                                    selectedImages.remove(ext)
+                                                }
+                                            }
+                                        )
+                                    )
                                     .toggleStyle(.checkbox)
                                 }
                             }
                         }
-                        
+
                         Divider()
-                        
+
                         VStack(alignment: .leading) {
                             Text("Videos").font(.subheadline).bold()
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 70))], alignment: .leading) {
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: 70))], alignment: .leading
+                            ) {
                                 ForEach(UnpackerEngine.videoExtensions, id: \.self) { ext in
-                                    Toggle(ext.uppercased(), isOn: Binding(
-                                        get: { selectedVideos.contains(ext) },
-                                        set: { if $0 { selectedVideos.insert(ext) } else { selectedVideos.remove(ext) } }
-                                    ))
+                                    Toggle(
+                                        ext.uppercased(),
+                                        isOn: Binding(
+                                            get: { selectedVideos.contains(ext) },
+                                            set: {
+                                                if $0 {
+                                                    selectedVideos.insert(ext)
+                                                } else {
+                                                    selectedVideos.remove(ext)
+                                                }
+                                            }
+                                        )
+                                    )
                                     .toggleStyle(.checkbox)
                                 }
                             }
@@ -168,6 +196,31 @@ struct ContentView: View {
                     }
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.gray.opacity(0.05)))
+                }
+                .padding(.horizontal)
+
+                Divider()
+
+                // Filters
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("4. Filters (Global)")
+                        .font(.headline)
+
+                    HStack {
+                        Text("Minimum File Size: \(Int(engine.minFileSizeKB)) KB")
+                            .frame(width: 180, alignment: .leading)
+
+                        Slider(value: $engine.minFileSizeKB, in: 0...10240, step: 100) {
+                            Text("Min Size")
+                        } minimumValueLabel: {
+                            Text("0 KB")
+                        } maximumValueLabel: {
+                            Text("10 MB")
+                        }
+                    }
+                    Text("これより小さいファイルは移動・抽出されません（サムネイルなどを除外）。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal)
 
@@ -191,7 +244,8 @@ struct ContentView: View {
                     }) {
                         VStack {
                             Text(autoRunPhase2 ? "PHASES 1+2" : "Phase 1")
-                            Text(autoRunPhase2 ? "Consolidate & Extract" : "Consolidate Libs").font(.caption)
+                            Text(autoRunPhase2 ? "Consolidate & Extract" : "Consolidate Libs").font(
+                                .caption)
                         }
                         .frame(width: 160, height: 50)
                     }
@@ -201,7 +255,8 @@ struct ContentView: View {
                         guard let d = destination else { return }
                         let extractionDest = d.deletingLastPathComponent().appendingPathComponent(
                             d.lastPathComponent + "_extracted")
-                        try? FileManager.default.createDirectory(at: extractionDest, withIntermediateDirectories: true)
+                        try? FileManager.default.createDirectory(
+                            at: extractionDest, withIntermediateDirectories: true)
                         engine.runPhase2(sourceDir: d, destinationRoot: extractionDest)
                     }) {
                         VStack {
@@ -215,7 +270,8 @@ struct ContentView: View {
                     Button(action: {
                         guard let d = destination, !sources.isEmpty else { return }
                         let allSelected = selectedImages.union(selectedVideos)
-                        engine.runPhase3(sources: sources, destinationRoot: d, extensions: allSelected)
+                        engine.runPhase3(
+                            sources: sources, destinationRoot: d, extensions: allSelected)
                     }) {
                         VStack {
                             Text("Phase 3")
@@ -223,7 +279,9 @@ struct ContentView: View {
                         }
                         .frame(width: 160, height: 50)
                     }
-                    .disabled(sources.isEmpty || destination == nil || engine.isRunning || (selectedImages.isEmpty && selectedVideos.isEmpty))
+                    .disabled(
+                        sources.isEmpty || destination == nil || engine.isRunning
+                            || (selectedImages.isEmpty && selectedVideos.isEmpty))
                 }
 
                 // Status & Logs
@@ -265,24 +323,24 @@ struct ContentView: View {
             if let targetURL = engine.permissionNeededURL {
                 Color.black.opacity(0.4)
                     .ignoresSafeArea()
-                
+
                 VStack(spacing: 20) {
                     Image(systemName: "lock.shield")
                         .font(.system(size: 50))
                         .foregroundStyle(.orange)
-                    
+
                     Text("Permission Required")
                         .font(.headline)
-                    
+
                     Text("The app needs permission to access:")
                         .font(.subheadline)
-                    
+
                     Text(targetURL.path)
                         .font(.system(.caption, design: .monospaced))
                         .padding(10)
                         .background(RoundedRectangle(cornerRadius: 4).fill(Color.gray.opacity(0.2)))
                         .multilineTextAlignment(.center)
-                    
+
                     Text("推奨: 下のボタンからこのフォルダ（またはこのフォルダが含まれるボリューム自体）を選択してください。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -296,8 +354,9 @@ struct ContentView: View {
                             panel.canChooseFiles = false
                             panel.canChooseDirectories = true
                             panel.allowsMultipleSelection = false
-                            panel.message = "アクセス許可のため、この場所を選択してください: \(targetURL.lastPathComponent)"
-                            
+                            panel.message =
+                                "アクセス許可のため、この場所を選択してください: \(targetURL.lastPathComponent)"
+
                             panel.begin { response in
                                 if response == .OK {
                                     engine.grantPermission()
@@ -305,7 +364,7 @@ struct ContentView: View {
                             }
                         }
                         .keyboardShortcut(.defaultAction)
-                        
+
                         Button("Skip File") {
                             engine.skipPermission()
                         }
@@ -314,14 +373,19 @@ struct ContentView: View {
                 }
                 .padding(30)
                 .frame(width: 450)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color(NSColor.windowBackgroundColor)))
+                .background(
+                    RoundedRectangle(cornerRadius: 12).fill(Color(NSColor.windowBackgroundColor))
+                )
                 .shadow(radius: 20)
             }
         }
     }
 
     // MARK: - Helpers
-    func openFilePanel(multiple: Bool, directoriesOnly: Bool = false, message: String? = nil, completion: @escaping ([URL]) -> Void) {
+    func openFilePanel(
+        multiple: Bool, directoriesOnly: Bool = false, message: String? = nil,
+        completion: @escaping ([URL]) -> Void
+    ) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = !directoriesOnly
         panel.canChooseDirectories = true
@@ -339,8 +403,11 @@ struct ContentView: View {
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 group.enter()
-                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { (item, error) in
-                    if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) {
+                    (item, error) in
+                    if let data = item as? Data,
+                        let url = URL(dataRepresentation: data, relativeTo: nil)
+                    {
                         DispatchQueue.main.async { urls.append(url) }
                     } else if let url = item as? URL {
                         DispatchQueue.main.async { urls.append(url) }

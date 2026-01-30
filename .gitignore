@@ -1,0 +1,29 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Xcode
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+*.moved-aside
+
+# Build products
+*.app/
+*.dSYM.zip
+*.dSYM
+
+# Debug logs
+migration_debug_log.txt
+
+# Binary outputs (rebuild from source)
+migration_tool

@@ -7,6 +7,7 @@ class UnpackerEngine: ObservableObject {
     @Published var isRunning = false
     @Published var logs: [String] = []
     @Published var progressMessage: String = "Ready"
+    @Published var minFileSizeKB: Double = 0.0
 
     // permission handling
     @Published var permissionNeededURL: URL?
@@ -378,6 +379,10 @@ class UnpackerEngine: ObservableObject {
                         if Task.isCancelled { break }
                         if candidate.isDir || candidate.name == ".DS_Store" { continue }
 
+                        // Size Filter
+                        let minBytes = Int64(self.minFileSizeKB * 1024)
+                        if candidate.size < minBytes { continue }
+
                         activefiles += 1
                         fileCount += 1
                         if fileCount % 100 == 0 {
@@ -456,6 +461,10 @@ class UnpackerEngine: ObservableObject {
                     if Task.isCancelled { break }
                     if candidate.isDir { continue }
                     
+                    // Size Filter
+                    let minBytes = Int64(self.minFileSizeKB * 1024)
+                    if candidate.size < minBytes { continue }
+
                     let ext = (candidate.name as NSString).pathExtension.lowercased()
                     guard mediaExtensions.contains(ext) else { continue }
                     
